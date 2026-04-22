@@ -1,0 +1,13 @@
+{
+  "name": "@canalos/audio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.2.0",
+    "ffprobe-static": "^3.1.0",
+    "music-metadata": "^11.9.0"
+  }
+}

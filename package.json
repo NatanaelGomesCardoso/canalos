@@ -1,0 +1,27 @@
+{
+  "name": "canalos",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.33.1",
+  "scripts": {
+    "build": "pnpm -r build",
+    "dev": "bash scripts/dev-up.sh",
+    "dev:down": "bash scripts/dev-down.sh",
+    "dev:server": "pnpm --filter @canalos/server dev",
+    "dev:web": "pnpm --filter @canalos/web dev",
+    "test": "vitest run",
+    "check-env": "bash scripts/check-env.sh",
+    "codex:ping": "bash scripts/codex-ping.sh",
+    "tts:benchmark": "bash scripts/tts-benchmark.sh",
+    "caption:test": "bash scripts/caption-test.sh",
+    "audio:import": "bash scripts/audio-import.sh",
+    "audio:mix-test": "bash scripts/audio-mix-test.sh",
+    "render:test": "bash scripts/render-test.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^24.5.2",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.2",
+    "vitest": "^3.2.4"
+  }
+}
