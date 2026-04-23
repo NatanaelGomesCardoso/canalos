@@ -59,39 +59,67 @@ const schemaStatements = [
   )`,
   `create table if not exists tts_runs (
     id text primary key,
+    type text,
     engine text not null,
     language text not null,
     scenario text not null,
+    payload_path text,
     output_path text,
+    log_path text,
+    error_summary text,
     duration_ms integer,
     status text not null,
+    started_at text,
+    completed_at text,
+    summary text,
     notes text,
     created_at text not null default current_timestamp
   )`,
   `create table if not exists caption_runs (
     id text primary key,
+    type text,
+    payload_path text,
     source_audio_path text not null,
     output_path text,
+    log_path text,
+    error_summary text,
     language text,
     status text not null,
+    started_at text,
+    completed_at text,
+    summary text,
     created_at text not null default current_timestamp
   )`,
   `create table if not exists render_jobs (
     id text primary key,
+    type text,
     composition_id text not null,
     payload_path text,
     output_path text,
+    log_path text,
+    error_summary text,
     status text not null,
+    started_at text,
+    completed_at text,
+    summary text,
     created_at text not null default current_timestamp
   )`,
   `create table if not exists codex_jobs (
     id text primary key,
+    type text,
     prompt text not null,
     profile text,
     cwd text not null,
+    payload_path text,
+    output_path text,
     log_path text not null,
+    stderr_path text,
+    error_summary text,
     last_message_path text,
     status text not null,
+    started_at text,
+    completed_at text,
+    summary text,
     created_at text not null default current_timestamp
   )`,
   `create table if not exists qc_checks (
@@ -121,6 +149,50 @@ const schemaStatements = [
   )`
 ];
 
+const migrations = [
+  ["tts_runs", "type text"],
+  ["tts_runs", "payload_path text"],
+  ["tts_runs", "log_path text"],
+  ["tts_runs", "error_summary text"],
+  ["tts_runs", "started_at text"],
+  ["tts_runs", "completed_at text"],
+  ["tts_runs", "summary text"],
+  ["caption_runs", "type text"],
+  ["caption_runs", "payload_path text"],
+  ["caption_runs", "log_path text"],
+  ["caption_runs", "error_summary text"],
+  ["caption_runs", "started_at text"],
+  ["caption_runs", "completed_at text"],
+  ["caption_runs", "summary text"],
+  ["render_jobs", "type text"],
+  ["render_jobs", "log_path text"],
+  ["render_jobs", "error_summary text"],
+  ["render_jobs", "started_at text"],
+  ["render_jobs", "completed_at text"],
+  ["render_jobs", "summary text"],
+  ["codex_jobs", "type text"],
+  ["codex_jobs", "payload_path text"],
+  ["codex_jobs", "output_path text"],
+  ["codex_jobs", "stderr_path text"],
+  ["codex_jobs", "error_summary text"],
+  ["codex_jobs", "started_at text"],
+  ["codex_jobs", "completed_at text"],
+  ["codex_jobs", "summary text"]
+] as const;
+
+function ensureColumn(database: DatabaseSync, table: string, columnDefinition: string): void {
+  const columnName = columnDefinition.split(/\s+/)[0];
+  const existingColumns = database
+    .prepare(`pragma table_info(${table})`)
+    .all() as Array<{ name: string }>;
+
+  if (existingColumns.some((column) => column.name === columnName)) {
+    return;
+  }
+
+  database.exec(`alter table ${table} add column ${columnDefinition}`);
+}
+
 export function ensureDatabase(databasePath: string): DatabaseSync {
   mkdirSync(dirname(databasePath), { recursive: true });
 
@@ -130,6 +202,10 @@ export function ensureDatabase(databasePath: string): DatabaseSync {
 
   for (const statement of schemaStatements) {
     database.exec(statement);
+  }
+
+  for (const [table, columnDefinition] of migrations) {
+    ensureColumn(database, table, columnDefinition);
   }
 
   const insertChannel = database.prepare(

@@ -1,5 +1,5 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { accessSync, constants, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,17 +8,60 @@ import ffprobeStatic from "ffprobe-static";
 
 const bundledFfmpegPath = (ffmpegPath as string | null) ?? "";
 const repoFallbackFfmpegPath = fileURLToPath(new URL("../../../data/bin/ffmpeg", import.meta.url));
-const resolvedFfmpegPath = existsSync(bundledFfmpegPath)
-  ? bundledFfmpegPath
-  : repoFallbackFfmpegPath;
 
-if (!existsSync(resolvedFfmpegPath)) {
+export interface ResolveFfmpegBinaryInput {
+  bundledPath: string;
+  envPath?: string;
+  hostPath?: string;
+  isExecutable?: (candidate: string) => boolean;
+  repoFallbackPath: string;
+}
+
+function isExecutablePath(candidate: string): boolean {
+  try {
+    accessSync(candidate, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function findHostFfmpeg(): string {
+  const result = spawnSync("bash", ["-lc", "command -v ffmpeg"], { encoding: "utf8" });
+  if (result.status !== 0) {
+    return "";
+  }
+
+  return result.stdout.trim();
+}
+
+export function resolveFfmpegBinary(input: ResolveFfmpegBinaryInput): string {
+  const isExecutable = input.isExecutable ?? isExecutablePath;
+  const candidates = [
+    ["CANALOS_FFMPEG_PATH", input.envPath ?? ""],
+    ["ffmpeg-static", input.bundledPath],
+    ["repo fallback", input.repoFallbackPath],
+    ["host ffmpeg", input.hostPath ?? ""]
+  ] as const;
+
+  for (const [, candidate] of candidates) {
+    if (candidate && isExecutable(candidate)) {
+      return candidate;
+    }
+  }
+
+  const checked = candidates.map(([label, candidate]) => `${label}: ${candidate || "<none>"}`).join("; ");
   throw new Error(
-    `FFmpeg binary not found. Checked ${bundledFfmpegPath || "<none>"} and ${repoFallbackFfmpegPath}.`
+    `FFmpeg binary not found. Checked ${checked}. Run bash scripts/provision-ffmpeg.sh to materialize the local fallback.`
   );
 }
 
-export const ffmpegBinary = resolvedFfmpegPath;
+export const ffmpegBinary = resolveFfmpegBinary({
+  bundledPath: bundledFfmpegPath,
+  envPath: process.env.CANALOS_FFMPEG_PATH,
+  hostPath: findHostFfmpeg(),
+  repoFallbackPath: repoFallbackFfmpegPath
+});
 export const ffprobeBinary = ffprobeStatic.path;
 
 function runBinary(binary: string, args: string[]): Promise<void> {

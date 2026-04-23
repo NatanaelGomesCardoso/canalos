@@ -2,6 +2,13 @@
   "name": "@canalos/shared",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./channels": "./src/channels.ts",
+    "./contracts": "./src/contracts.ts",
+    "./database": "./src/database.ts",
+    "./jobs": "./src/jobs.ts"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json"
   },

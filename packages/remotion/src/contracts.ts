@@ -17,7 +17,7 @@ export interface VisualAssetCue {
   type?: "image" | "video";
 }
 
-export interface RenderPayloadInput {
+export interface RenderPayloadInput extends Record<string, unknown> {
   backgroundMusicPath?: string | null;
   captions: CaptionCue[];
   compositionId: CompositionId;

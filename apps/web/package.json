@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 4178",
+    "dev": "vite --host 127.0.0.1 --port ${VITE_PORT:-4178}",
     "build": "tsc -p tsconfig.json && vite build"
   },
   "dependencies": {
