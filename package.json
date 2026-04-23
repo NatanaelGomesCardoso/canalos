@@ -5,6 +5,7 @@
   "packageManager": "pnpm@10.33.1",
   "scripts": {
     "build": "pnpm -r build",
+    "bootstrap": "bash scripts/bootstrap.sh",
     "dev": "bash scripts/dev-up.sh",
     "dev:down": "bash scripts/dev-down.sh",
     "dev:server": "pnpm --filter @canalos/server dev",

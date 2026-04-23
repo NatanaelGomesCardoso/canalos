@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
-import { createWriteStream, readFileSync } from "node:fs";
+import { createWriteStream, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+
+import { recordCodexJob } from "@canalos/shared/jobs";
 
 import { paths, timestampSlug } from "./paths.js";
 
@@ -56,11 +58,41 @@ export async function runCodexJob(input: { cwd: string; profile?: string; prompt
   const logPath = resolve(paths.logDir, "codex", `${jobId}.jsonl`);
   const stderrPath = resolve(paths.logDir, "codex", `${jobId}.stderr.log`);
   const lastMessagePath = resolve(paths.logDir, "codex", `${jobId}.last.txt`);
+  const payloadPath = resolve(paths.logDir, "codex", `${jobId}.request.json`);
+  const startedAt = new Date().toISOString();
   const args = buildCodexExecArgs({
     cwd: input.cwd,
     outputLastMessage: lastMessagePath,
     profile: input.profile,
     prompt: input.prompt
+  });
+  writeFileSync(
+    payloadPath,
+    JSON.stringify(
+      {
+        args,
+        cwd: input.cwd,
+        profile: input.profile ?? null,
+        prompt: input.prompt
+      },
+      null,
+      2
+    )
+  );
+  recordCodexJob(paths.databasePath, {
+    cwd: input.cwd,
+    id: jobId,
+    lastMessagePath,
+    logPath,
+    outputPath: lastMessagePath,
+    payloadPath,
+    profile: input.profile,
+    prompt: input.prompt,
+    startedAt,
+    status: "running",
+    stderrPath,
+    summary: "codex exec --json em execucao",
+    type: "codex-exec"
   });
 
   return await new Promise((resolvePromise, rejectPromise) => {
@@ -82,6 +114,22 @@ export async function runCodexJob(input: { cwd: string; profile?: string; prompt
         } catch {
           summary = "";
         }
+        recordCodexJob(paths.databasePath, {
+          completedAt: new Date().toISOString(),
+          cwd: input.cwd,
+          id: jobId,
+          lastMessagePath,
+          logPath,
+          outputPath: lastMessagePath,
+          payloadPath,
+          profile: input.profile,
+          prompt: input.prompt,
+          startedAt,
+          status: "completed",
+          stderrPath,
+          summary,
+          type: "codex-exec"
+        });
 
         resolvePromise({
           id: jobId,
@@ -94,9 +142,26 @@ export async function runCodexJob(input: { cwd: string; profile?: string; prompt
         return;
       }
 
-      rejectPromise(
-        new Error(`codex exec failed with code ${code}. See ${stderrPath} and ${logPath}.`)
-      );
+      const error = `codex exec failed with code ${code}. See ${stderrPath} and ${logPath}.`;
+      recordCodexJob(paths.databasePath, {
+        completedAt: new Date().toISOString(),
+        cwd: input.cwd,
+        errorSummary: error,
+        id: jobId,
+        lastMessagePath,
+        logPath,
+        outputPath: lastMessagePath,
+        payloadPath,
+        profile: input.profile,
+        prompt: input.prompt,
+        startedAt,
+        status: "failed",
+        stderrPath,
+        summary: "Falha no codex exec --json",
+        type: "codex-exec"
+      });
+
+      rejectPromise(new Error(error));
     });
   });
 }

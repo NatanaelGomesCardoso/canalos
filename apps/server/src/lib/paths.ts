@@ -7,7 +7,9 @@ const repoRoot = resolve(fileURLToPath(new URL("../../../../", import.meta.url))
 export const paths = {
   audioInboxDir: resolve(repoRoot, "assets/audio/inbox"),
   audioLibraryDir: resolve(repoRoot, "assets/audio/library"),
-  databasePath: resolve(repoRoot, "data/db/canalos.sqlite"),
+  databasePath: process.env.CANALOS_DATABASE_PATH
+    ? resolve(process.env.CANALOS_DATABASE_PATH)
+    : resolve(repoRoot, "data/db/canalos.sqlite"),
   docsAudioDir: resolve(repoRoot, "docs/audio"),
   docsCaptionsDir: resolve(repoRoot, "docs/captions"),
   docsCodexDir: resolve(repoRoot, "docs/codex"),
