@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Route, Routes, useLocation } from "react-router-dom";
+import { StoryboardStudioPage } from "./storyboard-ui.js";
 
 type HealthPayload = {
   channelsCount: number;
@@ -81,6 +82,89 @@ type CodexJob = {
   type?: string | null;
 };
 
+type StoryboardSummary = {
+  id: string;
+  language: string;
+  slug: string;
+  status: string;
+  targetDurationMs: number;
+  targetPlatform: string;
+  templateKey: string;
+  title: string;
+  visualStyleKey: string;
+};
+
+type StoryboardScene = {
+  assetCandidates: string[];
+  assetRiskScore: number;
+  beatLabel: string;
+  cameraDirection: string;
+  contrastScore: number;
+  durationMs: number;
+  id: string;
+  motionDirection: string;
+  musicTags: string[];
+  narrationText: string;
+  objective: string;
+  onScreenText: string;
+  orderIndex: number;
+  productionEffortScore: number;
+  renderNotes: string;
+  sceneTitle: string;
+  sfxTags: string[];
+  templateType: string;
+  visualDescription: string;
+};
+
+type StoryboardDetail = {
+  latestAuthenticityReport: {
+    issues: Array<{ code: string; message: string; severity: string }>;
+    publishBlock: boolean;
+    riskLevel: string;
+    riskScore: number;
+    suggestions: string[];
+  } | null;
+  scenes: StoryboardScene[];
+  storyboard: StoryboardSummary & {
+    authenticitySnapshot?: Record<string, unknown> | null;
+    channelDnaSnapshot?: Record<string, unknown> | null;
+  };
+};
+
+type SceneTemplate = {
+  category: string;
+  defaultsJson: Record<string, unknown>;
+  description: string;
+  id: string;
+  key: string;
+  name: string;
+};
+
+type PromptLibraryEntry = {
+  category: string;
+  id: string;
+  key: string;
+  language: string;
+  outputFormatHint: string;
+  promptTemplate: string;
+  providerHint: string;
+  tags: string[];
+  title: string;
+  variablesSchema: {
+    properties: Record<string, Record<string, unknown>>;
+    required: string[];
+    type: "object";
+  };
+};
+
+type KnowledgeSection = {
+  content?: string;
+  excerpt?: string;
+  path: string;
+  slug: string;
+  title: string;
+};
+
 type ActionState = {
   error: string | null;
   loading: boolean;
@@ -109,6 +193,24 @@ const pages = [
     title: "Render Queue",
     slug: "render-queue",
     description: "Render de teste e historico de MP4s."
+  },
+  {
+    path: "/storyboard-studio",
+    title: "Storyboard Studio",
+    slug: "storyboard-studio",
+    description: "Planejamento operacional por cena."
+  },
+  {
+    path: "/prompt-library",
+    title: "Prompt Library",
+    slug: "prompt-library",
+    description: "Biblioteca local de prompts operacionais."
+  },
+  {
+    path: "/knowledge-system",
+    title: "Knowledge System",
+    slug: "knowledge-system",
+    description: "Documentacao viva dentro do app."
   }
 ];
 
@@ -579,6 +681,439 @@ function RenderQueue() {
   );
 }
 
+function StoryboardStudioRoute() {
+  const action = useAction();
+  const prompts = useResource<{ entries: PromptLibraryEntry[] }>("/api/prompt-library", { entries: [] });
+  const templates = useResource<{ templates: SceneTemplate[] }>("/api/storyboard-support/templates", { templates: [] });
+  const storyboards = useResource<{ storyboards: StoryboardSummary[] }>("/api/storyboards", { storyboards: [] });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<StoryboardDetail | null>(null);
+  const [renderJson, setRenderJson] = useState<unknown>(null);
+  const [activeTab, setActiveTab] = useState<"script" | "storyboard" | "render">("storyboard");
+  const [storyboardForm, setStoryboardForm] = useState({
+    language: "pt-BR",
+    scriptText:
+      "Roma parecia eterna. Mas rachou por dentro. Quando as invasoes chegaram, o sistema ja estava exausto.",
+    targetDurationMs: 30000,
+    targetPlatform: "youtube_shorts",
+    templateKey: "history_drama",
+    title: "Como Roma rachou"
+  });
+  const [sceneDrafts, setSceneDrafts] = useState<Record<string, StoryboardScene>>({});
+
+  const loadDetail = useCallback(async (storyboardId: string) => {
+    const payload = await apiJson<StoryboardDetail>(`/api/storyboards/${storyboardId}`);
+    setDetail(payload);
+    setSceneDrafts(Object.fromEntries(payload.scenes.map((scene) => [scene.id, scene])));
+  }, []);
+
+  useEffect(() => {
+    if (!selectedId && storyboards.data.storyboards[0]?.id) {
+      setSelectedId(storyboards.data.storyboards[0].id);
+    }
+  }, [selectedId, storyboards.data.storyboards]);
+
+  useEffect(() => {
+    if (!selectedId) {
+      setDetail(null);
+      return;
+    }
+    void loadDetail(selectedId);
+  }, [loadDetail, selectedId]);
+
+  const reloadAll = async (preferredId?: string) => {
+    await storyboards.reload();
+    if (preferredId ?? selectedId) {
+      await loadDetail(preferredId ?? selectedId!);
+    }
+  };
+
+  const createNewStoryboard = async () => {
+    const result = await action.run(() =>
+      apiJson<StoryboardDetail>("/api/storyboards", {
+        body: JSON.stringify(storyboardForm),
+        method: "POST"
+      })
+    );
+    if (result) {
+      setSelectedId(result.storyboard.id);
+      setDetail(result);
+      setSceneDrafts(Object.fromEntries(result.scenes.map((scene) => [scene.id, scene])));
+      setActiveTab("storyboard");
+      await storyboards.reload();
+    }
+  };
+
+  const refreshExport = async () => {
+    if (!selectedId) return;
+    const result = await action.run(() =>
+      apiJson<unknown>(`/api/storyboards/${selectedId}/export-render-json`, { method: "POST" })
+    );
+    if (result) {
+      setRenderJson(result);
+      setActiveTab("render");
+    }
+  };
+
+  const runAuthenticity = async () => {
+    if (!selectedId) return;
+    const result = await action.run(() =>
+      apiJson<unknown>(`/api/storyboards/${selectedId}/authenticity-check`, {
+        body: JSON.stringify({ priorHooks: [storyboardForm.scriptText.split(".")[0]?.trim()].filter(Boolean) }),
+        method: "POST"
+      })
+    );
+    if (result) {
+      await reloadAll();
+    }
+  };
+
+  const autoStoryboard = async () => {
+    if (!selectedId) return;
+    const result = await action.run(() =>
+      apiJson<StoryboardDetail>(`/api/storyboards/${selectedId}/auto-storyboard`, {
+        body: JSON.stringify({ scriptText: storyboardForm.scriptText }),
+        method: "POST"
+      })
+    );
+    if (result) {
+      await reloadAll(selectedId);
+    }
+  };
+
+  const addScene = async () => {
+    if (!selectedId) return;
+    const result = await action.run(() =>
+      apiJson<{ scene: StoryboardScene }>(`/api/storyboards/${selectedId}/scenes`, {
+        body: JSON.stringify({ sceneTitle: "Nova cena", orderIndex: detail?.scenes.length ?? 0 }),
+        method: "POST"
+      })
+    );
+    if (result) {
+      await reloadAll(selectedId);
+    }
+  };
+
+  const saveScene = async (sceneId: string) => {
+    if (!selectedId || !sceneDrafts[sceneId]) return;
+    const draft = sceneDrafts[sceneId];
+    await action.run(() =>
+      apiJson<{ scene: StoryboardScene }>(`/api/storyboards/${selectedId}/scenes/${sceneId}`, {
+        body: JSON.stringify(draft),
+        method: "PATCH"
+      })
+    );
+    await reloadAll(selectedId);
+  };
+
+  const duplicateScene = async (scene: StoryboardScene) => {
+    if (!selectedId) return;
+    await action.run(() =>
+      apiJson<{ scene: StoryboardScene }>(`/api/storyboards/${selectedId}/scenes`, {
+        body: JSON.stringify({
+          ...scene,
+          orderIndex: scene.orderIndex + 1,
+          sceneTitle: `${scene.sceneTitle} copia`
+        }),
+        method: "POST"
+      })
+    );
+    await reloadAll(selectedId);
+  };
+
+  const removeScene = async (sceneId: string) => {
+    if (!selectedId) return;
+    await action.run(() =>
+      apiJson<{ deleted: boolean }>(`/api/storyboards/${selectedId}/scenes/${sceneId}`, {
+        method: "DELETE"
+      })
+    );
+    await reloadAll(selectedId);
+  };
+
+  const moveScene = async (scene: StoryboardScene, direction: -1 | 1) => {
+    if (!selectedId || !detail) return;
+    const sorted = [...detail.scenes].sort((left, right) => left.orderIndex - right.orderIndex);
+    const index = sorted.findIndex((entry) => entry.id === scene.id);
+    const neighbor = sorted[index + direction];
+    if (!neighbor) return;
+    await action.run(async () => {
+      await apiJson(`/api/storyboards/${selectedId}/scenes/${scene.id}`, {
+        body: JSON.stringify({ orderIndex: neighbor.orderIndex }),
+        method: "PATCH"
+      });
+      await apiJson(`/api/storyboards/${selectedId}/scenes/${neighbor.id}`, {
+        body: JSON.stringify({ orderIndex: scene.orderIndex }),
+        method: "PATCH"
+      });
+      return true;
+    });
+    await reloadAll(selectedId);
+  };
+
+  const suggestedPrompts = prompts.data.entries.filter((entry) =>
+    ["narration", "music", "sfx", "asset", "storyboard", "authenticity"].includes(entry.category)
+  );
+
+  return (
+    <section className="page-shell">
+      <PageHeader title="Storyboard Studio" description="Geracao, edicao de cenas, export de render e autenticidade." />
+      <div className="grid">
+        <article className="panel">
+          <h2>Novo storyboard</h2>
+          <div className="form-grid">
+            <label className="full">
+              Titulo
+              <input value={storyboardForm.title} onChange={(event) => setStoryboardForm((current) => ({ ...current, title: event.target.value }))} />
+            </label>
+            <label>
+              Idioma
+              <select value={storyboardForm.language} onChange={(event) => setStoryboardForm((current) => ({ ...current, language: event.target.value }))}>
+                <option value="pt-BR">pt-BR</option>
+                <option value="en">en</option>
+              </select>
+            </label>
+            <label>
+              Plataforma
+              <select value={storyboardForm.targetPlatform} onChange={(event) => setStoryboardForm((current) => ({ ...current, targetPlatform: event.target.value }))}>
+                <option value="youtube_shorts">youtube_shorts</option>
+                <option value="tiktok">tiktok</option>
+                <option value="youtube_long">youtube_long</option>
+              </select>
+            </label>
+            <label>
+              Duracao alvo
+              <input
+                type="number"
+                value={storyboardForm.targetDurationMs}
+                onChange={(event) => setStoryboardForm((current) => ({ ...current, targetDurationMs: Number(event.target.value) || 30000 }))}
+              />
+            </label>
+            <label>
+              Template
+              <select value={storyboardForm.templateKey} onChange={(event) => setStoryboardForm((current) => ({ ...current, templateKey: event.target.value }))}>
+                {templates.data.templates.map((template) => (
+                  <option key={template.key} value={template.key}>{template.key}</option>
+                ))}
+              </select>
+            </label>
+            <label className="full">
+              Roteiro
+              <textarea value={storyboardForm.scriptText} onChange={(event) => setStoryboardForm((current) => ({ ...current, scriptText: event.target.value }))} rows={6} />
+            </label>
+          </div>
+          <div className="button-row">
+            <button disabled={action.state.loading} onClick={createNewStoryboard}>Gerar storyboard</button>
+            <button disabled={action.state.loading || !selectedId} onClick={autoStoryboard}>Regenerar cenas</button>
+            <button disabled={action.state.loading || !selectedId} onClick={addScene}>Nova cena</button>
+            <button disabled={action.state.loading || !selectedId} onClick={runAuthenticity}>Authenticity Guard</button>
+            <button disabled={action.state.loading || !selectedId} onClick={refreshExport}>Exportar JSON</button>
+          </div>
+          <StatusLine state={action.state} />
+        </article>
+        <article className="panel">
+          <h2>Storyboards persistidos</h2>
+          <ul className="compact-list">
+            {storyboards.data.storyboards.map((item) => (
+              <li key={item.id}>
+                <button className="text-button" onClick={() => setSelectedId(item.id)}>{item.title}</button>
+                <span>{item.templateKey} · {Math.round(item.targetDurationMs / 1000)}s · {item.status}</span>
+              </li>
+            ))}
+          </ul>
+          <StatusLine error={storyboards.error} />
+        </article>
+      </div>
+
+      <div className="button-row tabs-row">
+        <button onClick={() => setActiveTab("script")}>Roteiro</button>
+        <button onClick={() => setActiveTab("storyboard")}>Storyboard</button>
+        <button onClick={() => setActiveTab("render")}>Render JSON</button>
+      </div>
+
+      <StoryboardStudioPage
+        actionState={action.state}
+        activeTab={activeTab}
+        promptSuggestions={suggestedPrompts.slice(0, 6).map((entry) => ({
+          category: entry.category,
+          key: entry.key,
+          title: entry.title
+        }))}
+        renderJson={renderJson}
+        storyboard={detail}
+      />
+
+      {detail ? (
+        <article className="panel">
+          <h2>Editar cenas</h2>
+          <div className="scene-editor-list">
+            {detail.scenes
+              .slice()
+              .sort((left, right) => left.orderIndex - right.orderIndex)
+              .map((scene) => {
+                const draft = sceneDrafts[scene.id] ?? scene;
+                return (
+                  <section key={scene.id} className="scene-editor-card">
+                    <div className="button-row scene-actions">
+                      <strong>{draft.orderIndex + 1}. {draft.sceneTitle}</strong>
+                      <button onClick={() => moveScene(draft, -1)}>Subir</button>
+                      <button onClick={() => moveScene(draft, 1)}>Descer</button>
+                      <button onClick={() => duplicateScene(draft)}>Duplicar</button>
+                      <button onClick={() => removeScene(scene.id)}>Apagar</button>
+                      <button onClick={() => saveScene(scene.id)}>Salvar</button>
+                    </div>
+                    <div className="form-grid">
+                      <label><span>Titulo</span><input value={draft.sceneTitle} onChange={(event) => setSceneDrafts((current) => ({ ...current, [scene.id]: { ...draft, sceneTitle: event.target.value } }))} /></label>
+                      <label><span>Beat</span><input value={draft.beatLabel} onChange={(event) => setSceneDrafts((current) => ({ ...current, [scene.id]: { ...draft, beatLabel: event.target.value } }))} /></label>
+                      <label><span>Duracao</span><input type="number" value={draft.durationMs} onChange={(event) => setSceneDrafts((current) => ({ ...current, [scene.id]: { ...draft, durationMs: Number(event.target.value) || draft.durationMs } }))} /></label>
+                      <label><span>Template</span><input value={draft.templateType} onChange={(event) => setSceneDrafts((current) => ({ ...current, [scene.id]: { ...draft, templateType: event.target.value } }))} /></label>
+                      <label className="full"><span>Objetivo</span><textarea rows={2} value={draft.objective} onChange={(event) => setSceneDrafts((current) => ({ ...current, [scene.id]: { ...draft, objective: event.target.value } }))} /></label>
+                      <label className="full"><span>Narracao</span><textarea rows={3} value={draft.narrationText} onChange={(event) => setSceneDrafts((current) => ({ ...current, [scene.id]: { ...draft, narrationText: event.target.value } }))} /></label>
+                      <label className="full"><span>Texto on-screen</span><textarea rows={2} value={draft.onScreenText} onChange={(event) => setSceneDrafts((current) => ({ ...current, [scene.id]: { ...draft, onScreenText: event.target.value } }))} /></label>
+                      <label className="full"><span>Visual</span><textarea rows={3} value={draft.visualDescription} onChange={(event) => setSceneDrafts((current) => ({ ...current, [scene.id]: { ...draft, visualDescription: event.target.value } }))} /></label>
+                      <label><span>Camera</span><input value={draft.cameraDirection} onChange={(event) => setSceneDrafts((current) => ({ ...current, [scene.id]: { ...draft, cameraDirection: event.target.value } }))} /></label>
+                      <label><span>Motion</span><input value={draft.motionDirection} onChange={(event) => setSceneDrafts((current) => ({ ...current, [scene.id]: { ...draft, motionDirection: event.target.value } }))} /></label>
+                      <label><span>SFX</span><input value={draft.sfxTags.join(", ")} onChange={(event) => setSceneDrafts((current) => ({ ...current, [scene.id]: { ...draft, sfxTags: event.target.value.split(",").map((item) => item.trim()).filter(Boolean) } }))} /></label>
+                      <label><span>Musica</span><input value={draft.musicTags.join(", ")} onChange={(event) => setSceneDrafts((current) => ({ ...current, [scene.id]: { ...draft, musicTags: event.target.value.split(",").map((item) => item.trim()).filter(Boolean) } }))} /></label>
+                      <label className="full"><span>Notas</span><textarea rows={2} value={draft.renderNotes} onChange={(event) => setSceneDrafts((current) => ({ ...current, [scene.id]: { ...draft, renderNotes: event.target.value } }))} /></label>
+                    </div>
+                  </section>
+                );
+              })}
+          </div>
+        </article>
+      ) : null}
+    </section>
+  );
+}
+
+function PromptLibraryRoute() {
+  const entries = useResource<{ entries: PromptLibraryEntry[] }>("/api/prompt-library", { entries: [] });
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("all");
+  const filtered = entries.data.entries.filter((entry) => {
+    const matchesCategory = category === "all" || entry.category === category;
+    const matchesQuery =
+      query.length === 0 ||
+      entry.title.toLowerCase().includes(query.toLowerCase()) ||
+      entry.key.toLowerCase().includes(query.toLowerCase()) ||
+      entry.tags.join(" ").toLowerCase().includes(query.toLowerCase());
+    return matchesCategory && matchesQuery;
+  });
+  const selected = filtered[0] ?? entries.data.entries[0];
+  const exampleVariables = Object.fromEntries(
+    Object.keys(selected?.variablesSchema.properties ?? {}).map((key) => [key, key.replace(/_/g, " ")])
+  );
+  const renderedExample = selected
+    ? selected.promptTemplate.replace(/\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g, (_, key) => exampleVariables[key] ?? "")
+    : "";
+
+  const copyPrompt = async () => {
+    if (!selected) return;
+    if (navigator.clipboard) {
+      await navigator.clipboard.writeText(renderedExample || selected.promptTemplate);
+    }
+  };
+
+  return (
+    <section className="page-shell">
+      <PageHeader title="Prompt Library" description="Prompts seeded, filtraveis e prontos para copiar." />
+      <div className="grid">
+        <article className="panel">
+          <h2>Filtro</h2>
+          <div className="form-grid">
+            <label>
+              Busca
+              <input value={query} onChange={(event) => setQuery(event.target.value)} />
+            </label>
+            <label>
+              Categoria
+              <select value={category} onChange={(event) => setCategory(event.target.value)}>
+                <option value="all">all</option>
+                {Array.from(new Set(entries.data.entries.map((entry) => entry.category))).map((item) => (
+                  <option key={item} value={item}>{item}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <StatusLine error={entries.error} />
+        </article>
+        <article className="panel">
+          <h2>Entradas</h2>
+          <ul className="compact-list">
+            {filtered.map((entry) => (
+              <li key={entry.id}>
+                <strong>{entry.title}</strong>
+                <span>{entry.category} · {entry.providerHint} · {entry.language}</span>
+              </li>
+            ))}
+          </ul>
+        </article>
+      </div>
+      {selected ? (
+        <article className="panel">
+          <div className="button-row">
+            <h2>{selected.title}</h2>
+            <button onClick={() => void copyPrompt()}>Copiar prompt</button>
+          </div>
+          <p>{selected.key} · {selected.tags.join(", ")}</p>
+          <div className="grid wide-left">
+            <article className="panel">
+              <h2>Template</h2>
+              <pre>{selected.promptTemplate}</pre>
+            </article>
+            <article className="panel">
+              <h2>Exemplo preenchido</h2>
+              <pre>{renderedExample}</pre>
+            </article>
+          </div>
+        </article>
+      ) : null}
+    </section>
+  );
+}
+
+function KnowledgeSystemRoute() {
+  const sections = useResource<{ sections: KnowledgeSection[] }>("/api/docs/knowledge", { sections: [] });
+  const [selectedSlug, setSelectedSlug] = useState<string | null>(null);
+  const [section, setSection] = useState<KnowledgeSection | null>(null);
+
+  useEffect(() => {
+    if (!selectedSlug && sections.data.sections[0]?.slug) {
+      setSelectedSlug(sections.data.sections[0].slug);
+    }
+  }, [selectedSlug, sections.data.sections]);
+
+  useEffect(() => {
+    if (!selectedSlug) return;
+    void apiJson<KnowledgeSection>(`/api/docs/knowledge/${selectedSlug}`).then(setSection).catch(() => setSection(null));
+  }, [selectedSlug]);
+
+  return (
+    <section className="page-shell">
+      <PageHeader title="Knowledge System" description="Documentacao navegavel dentro do software e versionada no repositorio." />
+      <div className="grid wide-left">
+        <article className="panel">
+          <h2>Secoes</h2>
+          <ul className="compact-list">
+            {sections.data.sections.map((entry) => (
+              <li key={entry.slug}>
+                <button className="text-button" onClick={() => setSelectedSlug(entry.slug)}>{entry.title}</button>
+                <span>{entry.path}</span>
+              </li>
+            ))}
+          </ul>
+          <StatusLine error={sections.error} />
+        </article>
+        <article className="panel">
+          <h2>{section?.title ?? "Selecione uma secao"}</h2>
+          {section ? <pre>{section.content}</pre> : <p className="empty">aguardando secao</p>}
+        </article>
+      </div>
+    </section>
+  );
+}
+
 function DataTable(props: { columns: string[]; rows: Array<Array<React.ReactNode>> }) {
   if (props.rows.length === 0) {
     return <p className="empty">sem registros ainda</p>;
@@ -658,6 +1193,9 @@ export function App() {
           <Route element={<AudioBackbone />} path="/audio-backbone" />
           <Route element={<CodexConsole />} path="/codex-console" />
           <Route element={<RenderQueue />} path="/render-queue" />
+          <Route element={<StoryboardStudioRoute />} path="/storyboard-studio" />
+          <Route element={<PromptLibraryRoute />} path="/prompt-library" />
+          <Route element={<KnowledgeSystemRoute />} path="/knowledge-system" />
         </Routes>
       </main>
     </div>

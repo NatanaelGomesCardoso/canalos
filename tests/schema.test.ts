@@ -22,15 +22,20 @@ describe("ensureDatabase", () => {
     expect(rows.map((row) => row.name)).toEqual([
       "assets",
       "audio_assets",
+      "authenticity_reports",
       "caption_runs",
       "channels",
       "codex_jobs",
       "ideas",
       "metrics_entries",
+      "prompt_library_entries",
       "publish_preps",
       "qc_checks",
       "render_jobs",
+      "scene_templates",
       "scripts",
+      "storyboard_scenes",
+      "storyboards",
       "tts_runs"
     ]);
 

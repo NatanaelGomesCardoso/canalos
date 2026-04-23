@@ -35,6 +35,15 @@ button {
   padding: 8px 12px;
 }
 
+.text-button {
+  background: transparent;
+  border: 0;
+  color: #0f172a;
+  min-height: auto;
+  padding: 0;
+  text-align: left;
+}
+
 button:disabled {
   background: #94a3b8;
   border-color: #94a3b8;
@@ -311,6 +320,141 @@ pre {
   overflow-x: auto;
 }
 
+.tabs-row {
+  margin-top: -6px;
+}
+
+.storyboard-hero {
+  align-items: start;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.storyboard-subtitle {
+  margin-bottom: 0;
+}
+
+.storyboard-meta {
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+  min-width: 200px;
+}
+
+.storyboard-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.storyboard-tab {
+  background: #e2e8f0;
+  border-radius: 999px;
+  color: #334155;
+  font-size: 0.88rem;
+  padding: 7px 12px;
+}
+
+.storyboard-tab.active {
+  background: #0f766e;
+  color: #fff;
+}
+
+.storyboard-layout {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 280px minmax(0, 1fr) 320px;
+}
+
+.storyboard-main {
+  min-width: 0;
+}
+
+.timeline-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.timeline-chip {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  display: inline-flex;
+  gap: 8px;
+  padding: 8px 10px;
+}
+
+.scene-list,
+.scene-editor-list {
+  display: grid;
+  gap: 14px;
+}
+
+.scene-card,
+.scene-editor-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.scene-card-head {
+  align-items: start;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.scene-card-head h4 {
+  margin: 4px 0 0;
+}
+
+.scene-order {
+  color: #0f766e;
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.risk-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.risk-badge {
+  background: #eff6ff;
+  border-radius: 999px;
+  color: #1d4ed8;
+  font-size: 0.8rem;
+  padding: 6px 10px;
+}
+
+.risk-badge.warn {
+  background: #fff7ed;
+  color: #c2410c;
+}
+
+.scene-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.scene-grid p {
+  color: #475569;
+  margin: 4px 0 0;
+}
+
+.scene-actions {
+  align-items: center;
+  justify-content: flex-start;
+  margin-bottom: 10px;
+}
+
 table {
   border-collapse: collapse;
   min-width: 820px;
@@ -346,12 +490,19 @@ td {
 
   .page-header,
   .grid,
-  .wide-left {
+  .wide-left,
+  .storyboard-layout,
+  .scene-grid,
+  .storyboard-hero {
     display: grid;
     grid-template-columns: 1fr;
   }
 
   .form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .storyboard-meta {
+    justify-items: start;
   }
 }

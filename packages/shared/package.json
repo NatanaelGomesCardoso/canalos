@@ -7,7 +7,8 @@
     "./channels": "./src/channels.ts",
     "./contracts": "./src/contracts.ts",
     "./database": "./src/database.ts",
-    "./jobs": "./src/jobs.ts"
+    "./jobs": "./src/jobs.ts",
+    "./storyboards": "./src/storyboards.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json"
