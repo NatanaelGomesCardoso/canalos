@@ -1,7 +1,9 @@
-import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { recordTtsRun } from "@canalos/shared/jobs";
+
+import { preparePythonTask, runPreparedPythonTask } from "./python-task.js";
 import { paths, timestampSlug } from "./paths.js";
 
 export interface TtsSynthesisInput {
@@ -13,51 +15,107 @@ export interface TtsSynthesisInput {
   voice?: string;
 }
 
-function runPythonTask(scriptName: string, payload: unknown): Promise<unknown> {
-  const inputPath = resolve(paths.jobsDir, `${timestampSlug()}-${scriptName}.json`);
-  writeFileSync(inputPath, JSON.stringify(payload, null, 2));
-
-  return new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn(paths.venvPython, [resolve(paths.repoRoot, "packages/audio/py", scriptName), inputPath], {
-      cwd: paths.repoRoot
-    });
-
-    let stdout = "";
-    let stderr = "";
-
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk.toString();
-    });
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk.toString();
-    });
-    child.on("close", (code) => {
-      if (code === 0) {
-        resolvePromise(stdout ? JSON.parse(stdout) : {});
-        return;
-      }
-
-      rejectPromise(new Error(stderr || `${scriptName} failed with code ${code}`));
-    });
-  });
+export function listTtsEngines() {
+  return [
+    {
+      id: "piper",
+      languages: ["pt-BR", "en"],
+      modelPaths: [
+        resolve(paths.repoRoot, "data/models/piper/pt_BR-faber-medium.onnx"),
+        resolve(paths.repoRoot, "data/models/piper/en_US-lessac-medium.onnx")
+      ],
+      available: [
+        resolve(paths.repoRoot, "data/models/piper/pt_BR-faber-medium.onnx"),
+        resolve(paths.repoRoot, "data/models/piper/en_US-lessac-medium.onnx")
+      ].every((path) => existsSync(path))
+    },
+    {
+      id: "kokoro",
+      languages: ["pt-BR", "en"],
+      modelPaths: [
+        resolve(paths.repoRoot, "data/models/kokoro/kokoro-v1.0.onnx"),
+        resolve(paths.repoRoot, "data/models/kokoro/voices-v1.0.bin")
+      ],
+      available: [
+        resolve(paths.repoRoot, "data/models/kokoro/kokoro-v1.0.onnx"),
+        resolve(paths.repoRoot, "data/models/kokoro/voices-v1.0.bin")
+      ].every((path) => existsSync(path))
+    }
+  ];
 }
 
 export async function synthesizeSpeech(input: TtsSynthesisInput) {
-  return (await runPythonTask("tts_runner.py", {
+  const jobId = `tts_${timestampSlug()}`;
+  const startedAt = new Date().toISOString();
+  const task = preparePythonTask("tts_runner.py", {
     action: "synthesize",
     ...input
-  })) as {
-    durationMs: number;
-    engine: string;
-    language: string;
-    outputPath: string;
-    scenario: string;
-    voice: string;
-  };
+  });
+  recordTtsRun(paths.databasePath, {
+    engine: input.engine,
+    id: jobId,
+    language: input.language,
+    logPath: task.logPath,
+    outputPath: input.outputPath,
+    payloadPath: task.payloadPath,
+    scenario: input.scenario,
+    startedAt,
+    status: "running",
+    summary: "Sintese TTS em execucao",
+    type: "tts"
+  });
+
+  try {
+    const result = (await runPreparedPythonTask(task)) as {
+      durationMs: number;
+      engine: string;
+      language: string;
+      notes?: string;
+      outputPath: string;
+      scenario: string;
+      voice: string;
+    };
+    recordTtsRun(paths.databasePath, {
+      durationMs: Math.round(result.durationMs),
+      engine: result.engine,
+      id: jobId,
+      language: result.language,
+      logPath: task.logPath,
+      notes: result.notes,
+      outputPath: result.outputPath,
+      payloadPath: task.payloadPath,
+      scenario: result.scenario,
+      startedAt,
+      completedAt: new Date().toISOString(),
+      status: "completed",
+      summary: `TTS ${result.engine}/${result.language} gerou ${result.outputPath}`,
+      type: "tts"
+    });
+    return { id: jobId, ...result };
+  } catch (error) {
+    recordTtsRun(paths.databasePath, {
+      engine: input.engine,
+      errorSummary: error instanceof Error ? error.message : String(error),
+      id: jobId,
+      language: input.language,
+      logPath: task.logPath,
+      outputPath: input.outputPath,
+      payloadPath: task.payloadPath,
+      scenario: input.scenario,
+      startedAt,
+      completedAt: new Date().toISOString(),
+      status: "failed",
+      summary: "Falha na sintese TTS",
+      type: "tts"
+    });
+    throw error;
+  }
 }
 
 export async function runTtsBenchmark() {
-  return (await runPythonTask("tts_runner.py", {
+  const jobId = `tts_benchmark_${timestampSlug()}`;
+  const startedAt = new Date().toISOString();
+  const task = preparePythonTask("tts_runner.py", {
     action: "benchmark",
     cases: [
       {
@@ -151,10 +209,88 @@ export async function runTtsBenchmark() {
         text: "English Kokoro batch. Clear premise. Fast escalation. Short ending."
       }
     ]
-  })) as {
-    engines: Record<string, unknown>;
-    markdown: string;
-    reportPath: string;
-    results: Array<Record<string, unknown>>;
-  };
+  });
+  recordTtsRun(paths.databasePath, {
+    engine: "benchmark",
+    id: jobId,
+    language: "multi",
+    logPath: task.logPath,
+    payloadPath: task.payloadPath,
+    scenario: "benchmark",
+    startedAt,
+    status: "running",
+    summary: "Benchmark TTS em execucao",
+    type: "tts-benchmark"
+  });
+
+  try {
+    const result = (await runPreparedPythonTask(task)) as {
+      engines?: Record<string, unknown>;
+      markdown: string;
+      reportPath: string;
+      results: Array<{
+        durationMs?: number;
+        engine?: string;
+        language?: string;
+        notes?: string;
+        outputPath?: string;
+        scenario?: string;
+      }>;
+    };
+    const completedAt = new Date().toISOString();
+    recordTtsRun(paths.databasePath, {
+      durationMs: Math.round(
+        result.results.reduce((sum, item) => sum + Number(item.durationMs ?? 0), 0)
+      ),
+      engine: "benchmark",
+      id: jobId,
+      language: "multi",
+      logPath: task.logPath,
+      outputPath: result.reportPath,
+      payloadPath: task.payloadPath,
+      scenario: "benchmark",
+      startedAt,
+      completedAt,
+      status: "completed",
+      summary: `Benchmark concluiu ${result.results.length} casos`,
+      type: "tts-benchmark"
+    });
+
+    result.results.forEach((item, index) => {
+      recordTtsRun(paths.databasePath, {
+        durationMs: Math.round(Number(item.durationMs ?? 0)),
+        engine: item.engine ?? "unknown",
+        id: `${jobId}_${String(index + 1).padStart(2, "0")}`,
+        language: item.language ?? "unknown",
+        logPath: task.logPath,
+        notes: item.notes ?? null,
+        outputPath: item.outputPath ?? null,
+        payloadPath: task.payloadPath,
+        scenario: item.scenario ?? "benchmark-case",
+        startedAt,
+        completedAt,
+        status: "completed",
+        summary: `${item.engine ?? "tts"} ${item.language ?? ""} ${item.scenario ?? ""}`.trim(),
+        type: "tts-case"
+      });
+    });
+
+    return { id: jobId, ...result };
+  } catch (error) {
+    recordTtsRun(paths.databasePath, {
+      engine: "benchmark",
+      errorSummary: error instanceof Error ? error.message : String(error),
+      id: jobId,
+      language: "multi",
+      logPath: task.logPath,
+      payloadPath: task.payloadPath,
+      scenario: "benchmark",
+      startedAt,
+      completedAt: new Date().toISOString(),
+      status: "failed",
+      summary: "Falha no benchmark TTS",
+      type: "tts-benchmark"
+    });
+    throw error;
+  }
 }

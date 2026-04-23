@@ -10,8 +10,8 @@ import {
   mixAudio,
   suggestSfx,
   suggestTracks
-} from "../../../../packages/audio/src/index.js";
-import { ensureDatabase } from "../../../../packages/shared/src/database.js";
+} from "@canalos/audio";
+import { ensureDatabase } from "@canalos/shared/database";
 
 import { paths, timestampSlug } from "./paths.js";
 
@@ -65,7 +65,7 @@ function persistAudioEntries(entries: Array<
       entry.attribution,
       entry.originalPath,
       JSON.stringify(entry.tags),
-      JSON.stringify(entry.platformSafety),
+      JSON.stringify({ risk: entry.platformRisk, safety: entry.platformSafety }),
       entry.sampleRateHz,
       entry.channels
     );
@@ -142,21 +142,43 @@ export function readAudioLibraryEntries() {
   }>;
   database.close();
 
-  return rows.map((row) => ({
-    attribution: row.attribution,
-    durationSeconds: row.durationSeconds,
-    extension: row.extension,
-    id: row.id,
-    kind: row.kind,
-    license: row.license,
-    originalPath: row.originalPath,
-    originUrl: row.originUrl,
-    platformSafety: JSON.parse(row.platformSafetyJson) as AudioLibraryEntry["platformSafety"],
-    slug: row.slug,
-    sourceName: row.sourceName,
-    tags: JSON.parse(row.tagsJson) as string[],
-    title: row.title
-  }));
+  return rows.map((row) => {
+    const storedPlatform = JSON.parse(row.platformSafetyJson) as
+      | AudioLibraryEntry["platformSafety"]
+      | {
+          risk?: AudioLibraryEntry["platformRisk"];
+          safety?: AudioLibraryEntry["platformSafety"];
+        };
+    const platformSafety =
+      "safety" in storedPlatform && storedPlatform.safety
+        ? storedPlatform.safety
+        : (storedPlatform as AudioLibraryEntry["platformSafety"]);
+    const platformRisk: AudioLibraryEntry["platformRisk"] =
+      "risk" in storedPlatform && storedPlatform.risk
+        ? storedPlatform.risk
+        : {
+            instagram: platformSafety.instagram ? "safe" : "review",
+            tiktok: platformSafety.tiktok ? "safe" : "review",
+            youtube: platformSafety.youtube ? "safe" : "review"
+          };
+
+    return {
+      attribution: row.attribution,
+      durationSeconds: row.durationSeconds,
+      extension: row.extension,
+      id: row.id,
+      kind: row.kind,
+      license: row.license,
+      originalPath: row.originalPath,
+      originUrl: row.originUrl,
+      platformRisk,
+      platformSafety,
+      slug: row.slug,
+      sourceName: row.sourceName,
+      tags: JSON.parse(row.tagsJson) as string[],
+      title: row.title
+    };
+  });
 }
 
 export function suggestAudioCatalog(input: { event: string; mood: string }) {
@@ -189,39 +211,17 @@ export function writeAudioDocs(summary: {
   latestMixPath: string;
   suggestedTrackCount: number;
 }) {
-  const backbonePath = resolve(paths.docsAudioDir, "AUDIO-BACKBONE.md");
-  const licensesPath = resolve(paths.docsAudioDir, "LICENCAS-E-ORIGENS.md");
-  const taggingPath = resolve(paths.docsAudioDir, "TAGGING-GUIDE.md");
+  const runtimeSummaryPath = resolve(paths.docsAudioDir, "RUNTIME-SUMMARY.md");
 
   writeFileSync(
-    backbonePath,
+    runtimeSummaryPath,
     [
-      "# Audio Backbone",
+      "# Audio Runtime Summary",
       "",
-      "- Biblioteca persistida em `assets/audio/library/`.",
-      `- Itens importados nesta rodada: ${summary.importCount}.`,
+      `- Itens importados na ultima rotina: ${summary.importCount}.`,
       `- Ultimo mix de teste: \`${summary.latestMixPath}\`.`,
-      `- Sugestoes de trilha retornadas: ${summary.suggestedTrackCount}.`
-    ].join("\n")
-  );
-  writeFileSync(
-    licensesPath,
-    [
-      "# Licencas e Origens",
-      "",
-      "- Fixtures locais desta rodada foram gerados pelo proprio pipeline via `ffmpeg-static`.",
-      "- Campo `license` e `attribution` sao persistidos junto ao asset para reuse futuro.",
-      "- Antes de usar assets externos, registrar origem, atribuição e restricoes por plataforma."
-    ].join("\n")
-  );
-  writeFileSync(
-    taggingPath,
-    [
-      "# Tagging Guide",
-      "",
-      "- Use tags curtas e reutilizaveis: `ambient`, `impact`, `mystery`, `history`, `what-if`.",
-      "- Separe `music` de `sfx` desde a ingestao.",
-      "- Marque licenca e seguranca por plataforma no cadastro."
+      `- Sugestoes de trilha retornadas: ${summary.suggestedTrackCount}.`,
+      "- Documentos principais preservados em `AUDIO-BACKBONE.md`, `LICENCAS-E-ORIGENS.md` e `TAGGING-GUIDE.md`."
     ].join("\n")
   );
 }

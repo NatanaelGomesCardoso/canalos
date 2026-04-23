@@ -2,6 +2,10 @@
   "name": "@canalos/remotion",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json"
   },
@@ -12,5 +16,9 @@
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "remotion": "4.0.451"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.13",
+    "@types/react-dom": "^19.1.9"
   }
 }

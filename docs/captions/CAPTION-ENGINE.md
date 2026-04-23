@@ -4,7 +4,7 @@
 - Audio analisado: `/home/natan/code/canalos/output/test/piper-pt-short.wav`.
 - Segmentos gerados: 1.
 - Idioma detectado/forcado: `pt`.
-- Tempo de execucao: 2672.44 ms.
+- Tempo de execucao: 3929.9 ms.
 
 ## Saida
 
